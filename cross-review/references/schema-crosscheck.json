@@ -1,0 +1,90 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reviewer", "verdicts", "new_findings"],
+  "properties": {
+    "reviewer": {
+      "type": "string",
+      "description": "Which camp produced this crosscheck: 'cc', 'codex', or 'agy'."
+    },
+    "verdicts": {
+      "type": "array",
+      "description": "One entry per finding id handed to you. Never skip an id, never invent one.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "verdict", "reason", "amended_severity", "amended_suggestion"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The finding id being judged, copied verbatim."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": ["AGREE", "REJECT", "AMEND"],
+            "description": "AGREE = real at the stated severity. REJECT = not a real defect, or unreproducible from the code. AMEND = core defect real but severity or fix is wrong."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Evidence, citing file:line. For REJECT, cite the code that makes the claimed failure impossible."
+          },
+          "amended_severity": {
+            "type": ["string", "null"],
+            "enum": ["BLOCK", "WARN", "INFO", null],
+            "description": "Required when verdict is AMEND, otherwise null."
+          },
+          "amended_suggestion": {
+            "type": ["string", "null"],
+            "description": "Required when verdict is AMEND and the proposed fix is wrong, otherwise null."
+          }
+        }
+      }
+    },
+    "new_findings": {
+      "type": "array",
+      "description": "Defects the other side missed. Only allowed in the FIRST crosscheck round; must be an empty array in later rounds.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file",
+          "line",
+          "severity",
+          "category",
+          "title",
+          "detail",
+          "failure_scenario",
+          "suggestion",
+          "confidence"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "severity": { "type": "string", "enum": ["BLOCK", "WARN", "INFO"] },
+          "category": {
+            "type": "string",
+            "enum": [
+              "correctness",
+              "lifecycle",
+              "concurrency",
+              "perf-gc",
+              "layering",
+              "api-contract",
+              "security",
+              "error-handling",
+              "test",
+              "style"
+            ]
+          },
+          "title": { "type": "string" },
+          "detail": { "type": "string" },
+          "failure_scenario": { "type": "string" },
+          "suggestion": { "type": "string" },
+          "confidence": { "type": "string", "enum": ["high", "medium", "low"] }
+        }
+      }
+    }
+  }
+}

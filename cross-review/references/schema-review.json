@@ -1,0 +1,88 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reviewer", "summary", "findings"],
+  "properties": {
+    "reviewer": {
+      "type": "string",
+      "description": "Which camp produced this report: 'cc', 'codex', or 'agy'."
+    },
+    "summary": {
+      "type": "string",
+      "description": "2-4 sentences: what was reviewed and the overall verdict."
+    },
+    "findings": {
+      "type": "array",
+      "description": "Defects found, most severe first. Empty array if none.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file",
+          "line",
+          "severity",
+          "category",
+          "title",
+          "detail",
+          "failure_scenario",
+          "suggestion",
+          "confidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable id, format '<reviewer>-<NN>', e.g. 'cc-01' / 'codex-03' / 'agy-02'."
+          },
+          "file": {
+            "type": "string",
+            "description": "Repo-relative path."
+          },
+          "line": {
+            "type": "integer",
+            "description": "1-indexed line the finding anchors to."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["BLOCK", "WARN", "INFO"]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "correctness",
+              "lifecycle",
+              "concurrency",
+              "perf-gc",
+              "layering",
+              "api-contract",
+              "security",
+              "error-handling",
+              "test",
+              "style"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "One-line claim, <= 60 chars, no rationale clause."
+          },
+          "detail": {
+            "type": "string",
+            "description": "What is wrong and why, citing the code path."
+          },
+          "failure_scenario": {
+            "type": "string",
+            "description": "Concrete inputs/state -> concrete wrong output, crash, or leak."
+          },
+          "suggestion": {
+            "type": "string",
+            "description": "The fix, at the layer that owns the root cause."
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["high", "medium", "low"]
+          }
+        }
+      }
+    }
+  }
+}
