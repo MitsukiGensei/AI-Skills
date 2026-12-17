@@ -1,90 +1,31 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Launch and supervise a FLEET of parallel Codex CLI agents for the
-    `taskforce` skill. One call = N codex agents working at the same time.
+    Launch and supervise a heterogeneous FLEET of parallel CLI agents (agy / claude / codex)
+    for the `orchestrator` skill.
 
 .DESCRIPTION
-    codex-dev.ps1 runs exactly ONE codex turn and blocks until it finishes.
-    Driving several of those by hand meant, in practice, that only one codex
-    ever ran at a time. codex-fleet.ps1 is the dispatcher on top of it:
+    Generalized upgrade of codex-fleet.ps1. Each packet in manifest.packets may specify:
+      - engine: 'codex' | 'agy' | 'claude' (defaults to manifest.defaultEngine or 'agy')
+      - difficulty: 'trivial' | 'low' | 'medium' | 'high' (picks the model per engine: claude haiku/sonnet/opus,
+        agy hydrogen-low/carbon/neon, codex sol/sol/flagship)
+      - tier: 'auto' | 'neon' | 'carbon'
+      - effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
+      - model: 'auto' or explicit slug
+      - role: 'dev' | 'review' | 'design' | 'probe' (review/design go to sealed temp outDir)
+      - access / allowWrite / schemaFile / timeoutSec / outDir / repoRoot / addDirs
+      - keepHooks: claude only; keep the user's and project's hooks (off by default)
 
-        - reads a JSON manifest describing K work packets
-        - starts them concurrently up to -MaxParallel (hard cap 6)
-        - gives every packet its OWN output directory (no packet can read
-          another's result by accident; review packets are sealed away from
-          the task directory by default)
-        - keeps a live fleet index file so a second process (the PM session)
-          can poll progress without touching the running children
-        - -Collect moves the finished outputs into the task directory in one
-          shot, AFTER everybody is done (the "physically out of reach until
-          both are finished" rule from SKILL.md 5.1)
-
-    Every child inherits codex-dev.ps1's defaults: strongest api-capable model
-    (gpt-5.6-sol), reasoning effort `ultra`, thinking stream on, fast tier on.
-
-    THIS SCRIPT BLOCKS while supervising. The PM must call it with the Bash
-    tool's run_in_background:true and poll with -Status.
-
-.PARAMETER Manifest
-    JSON file:
-
-    {
-      "repoRoot":   "<repo root>",
-      "workDir":    "<repo root>\\.taskforce\\<slug>\\codex",
-      "maxParallel": 3,
-      "packets": [
-        { "id": "wp-03", "role": "dev",    "promptFile": "...\\wp-03.md",
-          "allowWrite": true,  "timeoutSec": 3600 },
-        { "id": "rv-01", "role": "review", "promptFile": "...\\rv-01.md",
-          "schemaFile": "...\\schemas\\review-findings.schema.json" }
-      ]
-    }
-
-    Packet fields: id (required, [A-Za-z0-9._-]), promptFile (required),
-    role (dev|review|design|probe, default dev), allowWrite (default false),
-    access (auto|sandbox-ro|prompt-ro|write, default auto - see codex-dev.ps1's
-    ACCESS MODEL; on codex >= 0.150 a non-writing packet resolves to prompt-ro
-    because the read-only sandbox blocks every child process there),
-    schemaFile, timeoutSec (default 3600), outDir (default: per-role, below),
-    repoRoot (default: manifest repoRoot).
-
-    repoRoot MUST be the absolute path of the checkout the PM session is
-    running in. With 池化 worktree / CoW worktrees several checkouts of the same
-    stream coexist on one machine (each its own P4 client, resolved via the
-    .p4config under that root), so never copy repoRoot from another task's
-    manifest - codex would edit files in a different client.
-
-.EXAMPLE
-    # launch (from Bash with run_in_background:true)
-    .\codex-fleet.ps1 -Manifest .taskforce\slug\codex\fleet-wave1.json
-
-.EXAMPLE
-    # poll from the PM session
-    .\codex-fleet.ps1 -Status -FleetFile .taskforce\slug\codex\fleet-<id>.json
-
-.EXAMPLE
-    # after everybody finished, publish the sealed review outputs
-    .\codex-fleet.ps1 -Collect -FleetFile ... -Into .taskforce\slug\xreview
+    Every child launches in a VISIBLE Windows Terminal tab by default via engine-agent.ps1
+    unless -Hidden is passed. Pure ASCII for PS 5.1 compatibility.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Launch')]
 param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Launch')][string]$Manifest,
-
-    # Concurrent codex turns. Counts against the wave-wide agent budget in
-    # SKILL.md 4.4 (<= 6 agents in flight, codex included).
     [Parameter(ParameterSetName = 'Launch')][ValidateRange(1, 6)][int]$MaxParallel = 0,
-
-    # Where sealed (review/design) outputs live until -Collect. Default is a
-    # per-fleet folder under TEMP, i.e. outside the task directory entirely.
     [Parameter(ParameterSetName = 'Launch')][string]$SealedRoot,
-
-    # Pass through to codex-dev.ps1: no visible terminal window per agent.
     [Parameter(ParameterSetName = 'Launch')][switch]$Hidden,
-
-    # Disable the fast (priority) service tier for every packet.
     [Parameter(ParameterSetName = 'Launch')][switch]$NoFast,
-
     [Parameter(ParameterSetName = 'Launch')][int]$PollMs = 2000,
 
     [Parameter(Mandatory = $true, ParameterSetName = 'Status')][switch]$Status,
@@ -126,7 +67,6 @@ function Test-Alive {
     return [bool](Get-Process -Id ([int]$ProcId) -ErrorAction SilentlyContinue)
 }
 
-# codex-dev.ps1 prints one line of JSON on stdout; we capture it per packet.
 function Read-ChildStatus {
     param([string]$Path)
     if (-not (Test-Path $Path)) { return $null }
@@ -143,13 +83,18 @@ function Get-Summary {
     foreach ($p in $Fleet.packets) {
         $packets += [ordered]@{
             id         = $p.id
+            engine     = $(if ($p.engine) { $p.engine } else { 'codex' })
             role       = $p.role
             access     = $p.access
+            model      = $p.model
+            tier       = $p.tier
+            effort     = $p.effort
             state      = $p.state
             exit       = $p.exit
             ok         = $p.ok
             error      = $p.error
             elapsed_s  = $p.elapsed_s
+            conversation_id = $p.conversationId
             out        = $p.outFile
             status     = $p.statusFile
             stdout_log = "$($p.outFile).stdout.log"
@@ -172,13 +117,16 @@ function Get-Summary {
 # --- -Status ----------------------------------------------------------------
 if ($Status) {
     $fleet = Read-Fleet $FleetFile
-    # Derive live state without mutating the file the supervisor owns.
     foreach ($p in $fleet.packets) {
         if ($p.state -eq 'running' -and -not (Test-Alive $p.procId)) {
             $st = Read-ChildStatus $p.statusFile
             if ($st) {
                 $p.state = $(if ($st.ok) { 'done' } else { 'failed' })
                 $p.ok = $st.ok; $p.error = $st.error; $p.elapsed_s = $st.elapsed_s
+                if ($st.conversation_id) { $p.conversationId = [string]$st.conversation_id }
+                $p | Add-Member -NotePropertyName model -NotePropertyValue $st.model -Force
+                if ($st.tier) { $p | Add-Member -NotePropertyName tier -NotePropertyValue $st.tier -Force }
+                if ($st.effort) { $p | Add-Member -NotePropertyName effort -NotePropertyValue $st.effort -Force }
             } else {
                 $p.state = 'failed'; $p.error = 'child exited without status JSON'
             }
@@ -200,14 +148,22 @@ if ($Collect) {
 
     $moved = @()
     foreach ($p in $fleet.packets) {
-        $dest = Join-Path $Into ("$($p.id).md")
+        $ext = $(if ($p.schemaFile) { '.json' } else { '.md' })
+        $dest = Join-Path $Into ("$($p.id)$ext")
         if (Test-Path $p.outFile) { Copy-Item -LiteralPath $p.outFile -Destination $dest -Force }
         foreach ($suffix in @('.stdout.log', '.stderr.log')) {
             $src = "$($p.outFile)$suffix"
             if (Test-Path $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $logDir "$($p.id)$suffix") -Force }
         }
         if (Test-Path $p.statusFile) { Copy-Item -LiteralPath $p.statusFile -Destination (Join-Path $logDir "$($p.id).status.json") -Force }
-        $moved += [ordered]@{ id = $p.id; state = $p.state; file = $dest; exists = (Test-Path $dest) }
+        $moved += [ordered]@{
+            id     = $p.id
+            engine = $(if ($p.engine) { $p.engine } else { 'codex' })
+            model  = $p.model
+            state  = $p.state
+            file   = $dest
+            exists = (Test-Path $dest)
+        }
     }
     Write-Json @{ ok = $true; into = $Into; collected = $moved } 0
 }
@@ -236,14 +192,16 @@ $workDir = (Resolve-Path -LiteralPath $workDir).Path
 if ($MaxParallel -le 0) {
     $MaxParallel = $(if ($mf.maxParallel) { [int]$mf.maxParallel } else { 3 })
 }
-if ($MaxParallel -gt 6) { $MaxParallel = 6 }   # SKILL.md 4.4 wave budget
+if ($MaxParallel -gt 6) { $MaxParallel = 6 }
 
-if (-not $SealedRoot) { $SealedRoot = Join-Path $env:TEMP 'taskforce-sealed' }
+if (-not $SealedRoot) { $SealedRoot = Join-Path $env:TEMP 'orchestrator-sealed' }
 
 $fleetId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 4))
 $fleetFilePath = Join-Path $workDir "fleet-$fleetId.json"
-$devScript = Join-Path $PSScriptRoot 'codex-dev.ps1'
-if (-not (Test-Path $devScript)) { Write-Json @{ ok = $false; error = "codex-dev.ps1 not found next to codex-fleet.ps1" } 3 }
+$agentScript = Join-Path $PSScriptRoot 'engine-agent.ps1'
+if (-not (Test-Path $agentScript)) { Write-Json @{ ok = $false; error = "engine-agent.ps1 not found next to agent-fleet.ps1" } 3 }
+
+$defaultEngine = $(if ($mf.defaultEngine) { [string]$mf.defaultEngine } else { 'agy' })
 
 $packets = @()
 $seenIds = @{}
@@ -255,6 +213,11 @@ foreach ($raw in $mf.packets) {
     }
     if ($seenIds.ContainsKey($id)) { Write-Json @{ ok = $false; error = "duplicate packet id: $id" } 2 }
     $seenIds[$id] = $true
+
+    $engine = $(if ($raw.engine) { [string]$raw.engine } else { $defaultEngine })
+    if ($engine -notin @('codex', 'agy', 'claude')) {
+        Write-Json @{ ok = $false; error = "packet ${id}: unsupported engine '$engine'" } 2
+    }
 
     $role = $(if ($raw.role) { [string]$raw.role } else { 'dev' })
     $prompt = [string]$raw.promptFile
@@ -271,9 +234,6 @@ foreach ($raw in $mf.packets) {
 
     $pRepo = $(if ($raw.repoRoot) { (Resolve-Path -LiteralPath $raw.repoRoot).Path } else { $repoRootDefault })
 
-    # Sealed-by-default for anything whose value depends on NOT having seen the
-    # other agents' conclusions (SKILL.md 5.1 / UCL 2026: reachable paths get
-    # reached - 80% of sealed runs opened a decoy they were never told about).
     $outDir = [string]$raw.outDir
     if (-not $outDir) {
         if ($role -in @('review', 'design')) { $outDir = Join-Path (Join-Path $SealedRoot $fleetId) $id }
@@ -282,7 +242,7 @@ foreach ($raw in $mf.packets) {
     if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
     $outDir = (Resolve-Path -LiteralPath $outDir).Path
     $dirKey = $outDir.ToLowerInvariant()
-    if ($seenDirs.ContainsKey($dirKey)) { Write-Json @{ ok = $false; error = "packets $($seenDirs[$dirKey]) and $id share outDir $outDir - isolation requires one directory per packet" } 2 }
+    if ($seenDirs.ContainsKey($dirKey)) { Write-Json @{ ok = $false; error = "packets $($seenDirs[$dirKey]) and $id share outDir $outDir" } 2 }
     $seenDirs[$dirKey] = $id
 
     $access = $(if ($raw.access) { [string]$raw.access } else { 'auto' })
@@ -293,17 +253,42 @@ foreach ($raw in $mf.packets) {
         Write-Json @{ ok = $false; error = "packet ${id}: allowWrite conflicts with access '$access'" } 2
     }
 
+    $difficulty = $(if ($raw.difficulty) { [string]$raw.difficulty } else { 'high' })
+    $tier = $(if ($raw.tier) { [string]$raw.tier } else { 'auto' })
+    $effort = $(if ($raw.effort) { [string]$raw.effort } else { 'high' })
+    $model = $(if ($raw.model) { [string]$raw.model } else { 'auto' })
+    $addDirs = @()
+    if ($raw.addDirs) { $addDirs = @($raw.addDirs | ForEach-Object { [string]$_ }) }
+
+    # Independent review / design must stay on a pure single Gemini model: orchestrator pools and
+    # non-Gemini slugs resolve planner / executor per account and may leave the vendor.
+    if ($engine -eq 'agy' -and $role -in @('review', 'design') -and $model -ne 'auto' -and
+        $model -notmatch '^gemini-[0-9.]+-(neon|carbon|hydrogen)-(low|medium|high|xhigh)$') {
+        Write-Json @{ ok = $false; error = "packet ${id}: role '$role' on agy requires a pure gemini model, got '$model'" } 2
+    }
+
+    $outExt = $(if ($schema) { 'out.json' } else { 'out.md' })
+
     $packets += [ordered]@{
         id         = $id
+        engine     = $engine
         role       = $role
         promptFile = $prompt
         schemaFile = $schema
         repoRoot   = $pRepo
         allowWrite = [bool]$raw.allowWrite
         access     = $access
+        difficulty = $difficulty
+        tier       = $tier
+        effort     = $effort
+        model      = $model
+        addDirs    = $addDirs
+        keepHooks  = [bool]$raw.keepHooks
+        resumeId   = $(if ($raw.resumeId) { [string]$raw.resumeId } else { '' })
+        conversationId = $null
         timeoutSec = $(if ($raw.timeoutSec) { [int]$raw.timeoutSec } else { 3600 })
         outDir     = $outDir
-        outFile    = (Join-Path $outDir 'out.md')
+        outFile    = (Join-Path $outDir $outExt)
         statusFile = (Join-Path $outDir 'status.json')
         childErr   = (Join-Path $outDir 'child.err.log')
         state      = 'pending'
@@ -329,22 +314,34 @@ $fleet = [ordered]@{
 }
 Save-Fleet $fleet $fleetFilePath
 
-# --- supervise --------------------------------------------------------------
 $sw = [Diagnostics.Stopwatch]::StartNew()
 
 function Start-Packet {
     param($P)
     $childArgs = @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass',
-        '-File', ('"' + $devScript + '"'),
+        '-File', ('"' + $agentScript + '"'),
+        '-Engine', $P.engine,
         '-PromptFile', ('"' + $P.promptFile + '"'),
         '-OutFile', ('"' + $P.outFile + '"'),
         '-RepoRoot', ('"' + $P.repoRoot + '"'),
+        '-Difficulty', $P.difficulty,
+        '-Tier', $P.tier,
+        '-Effort', $P.effort,
+        '-Model', ('"' + $P.model + '"'),
+        '-Label', ('"' + $P.id + '"'),
         '-TimeoutSec', $P.timeoutSec
     )
     if ($P.schemaFile) { $childArgs += @('-SchemaFile', ('"' + $P.schemaFile + '"')) }
     if ($P.access -and $P.access -ne 'auto') { $childArgs += @('-Access', $P.access) }
     elseif ($P.allowWrite) { $childArgs += '-AllowWrite' }
+    if ($P.addDirs -and @($P.addDirs).Count -gt 0) {
+        # `powershell -File` cannot bind an array, so the directories travel as
+        # one '|'-joined argument that engine-agent.ps1 splits again.
+        $childArgs += @('-AddDirs', ('"' + (@($P.addDirs) -join '|') + '"'))
+    }
+    if ($P.keepHooks) { $childArgs += '-KeepHooks' }
+    if ($P.resumeId) { $childArgs += @('-ResumeId', ('"' + $P.resumeId + '"')) }
     if ($Hidden) { $childArgs += '-Hidden' }
     if ($NoFast) { $childArgs += '-NoFast' }
 
@@ -363,9 +360,13 @@ function Complete-Packet {
     $P.endedAt = (Get-Date).ToString('o')
     if ($st) {
         $P.ok = [bool]$st.ok
+        $P.model = $st.model
+        if ($st.tier) { $P.tier = $st.tier }
+        if ($st.effort) { $P.effort = $st.effort }
         $P.exit = $st.exit_code
         $P.error = $st.error
         $P.elapsed_s = $st.elapsed_s
+        if ($st.conversation_id) { $P.conversationId = [string]$st.conversation_id }
         $P.state = $(if ($st.ok) { 'done' } else { 'failed' })
     } else {
         $tail = ''
@@ -378,7 +379,6 @@ function Complete-Packet {
 
 while ($true) {
     $changed = $false
-
     foreach ($p in $fleet.packets) {
         if ($p.state -eq 'running' -and -not (Test-Alive $p.procId)) {
             Complete-Packet $p

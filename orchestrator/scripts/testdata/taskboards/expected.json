@@ -1,0 +1,198 @@
+{
+  "schema": 1,
+  "tasks": [
+    {
+      "slug": "farview-batching-20261215",
+      "title": "主城远景建筑合批",
+      "tier": "M",
+      "goal": "把父任务交接单第 3 条「远景建筑合批」做掉，低端机主城 DrawCall 回到 150 以内",
+      "said": "接着上次主城 LOD 预算那个任务，把交接单里第 3 条远景建筑合批做了。顺便看看低端机要不要直接把阴影关了。",
+      "parent": "mainbase-lod-budget-20261209",
+      "decisions": [
+        {
+          "n": "1",
+          "question": "合批用哪种做法？",
+          "ext": false,
+          "options": [
+            {
+              "key": "A",
+              "label": "静态合并网格",
+              "cost": "改 2 个 C#，重烘 12 个 prefab。DrawCall 171 → 约 95，内存多占约 8 MB"
+            },
+            {
+              "key": "B",
+              "label": "GPU Instancing",
+              "cost": "改 1 个 shader 和 1 个 C#。DrawCall → 约 110，不多占内存；GLES 3.0 的低端机要另写回退"
+            }
+          ],
+          "recommend": "A",
+          "raised": "2026-12-15",
+          "status": "open",
+          "answer": ""
+        },
+        {
+          "n": "2",
+          "question": "低端机阴影要不要一起关？",
+          "ext": true,
+          "options": [
+            {
+              "key": "A",
+              "label": "不放进本任务",
+              "cost": "合批做完后另开任务评估"
+            },
+            {
+              "key": "B",
+              "label": "一起做",
+              "cost": ""
+            }
+          ],
+          "recommend": "A",
+          "raised": "2026-12-15",
+          "status": "open",
+          "answer": ""
+        },
+        {
+          "n": "3",
+          "question": "合并后的网格按 64 米还是 128 米分块（A | B 之外也可以填别的数）？",
+          "ext": false,
+          "options": [],
+          "recommend": "",
+          "raised": "2026-12-15",
+          "status": "open",
+          "answer": ""
+        },
+        {
+          "n": "4",
+          "question": "要不要顺手改贴图压缩格式？",
+          "ext": false,
+          "options": [
+            {
+              "key": "A",
+              "label": "改",
+              "cost": ""
+            },
+            {
+              "key": "B",
+              "label": "不改",
+              "cost": ""
+            }
+          ],
+          "recommend": "B",
+          "raised": "2026-12-15",
+          "status": "withdrawn",
+          "answer": "已有答案：不在范围内"
+        }
+      ],
+      "packages": [
+        {
+          "id": "WP-01",
+          "scope": "静态合并工具",
+          "status": "done",
+          "note": ""
+        },
+        {
+          "id": "WP-02",
+          "scope": "重烘 12 个 prefab",
+          "status": "review",
+          "note": "审查第 1 轮"
+        },
+        {
+          "id": "WP-03",
+          "scope": "低端机实测",
+          "status": "pending",
+          "note": "等 Editor 空出来"
+        }
+      ],
+      "note": "",
+      "lock": {
+        "host": "claude",
+        "sessionId": "11111111-2222-4333-8444-555555555555",
+        "root": "X:/demo/Client",
+        "at": "2026-12-15T16:12:30+08:00"
+      }
+    },
+    {
+      "slug": "legacy-old-20261101",
+      "title": "旧模板的任务",
+      "tier": "L",
+      "goal": "旧模板没有待用户裁决表",
+      "said": "",
+      "parent": null,
+      "decisions": [],
+      "packages": [
+        {
+          "id": "WP-01",
+          "scope": "搬运",
+          "status": "done",
+          "note": ""
+        }
+      ],
+      "note": "旧格式（没有「## 待用户裁决」表）",
+      "lock": null
+    },
+    {
+      "slug": "mainbase-lod-budget-20261209",
+      "title": "主城 LOD 预算治理",
+      "tier": "M",
+      "goal": "主城场景按机型档位给出 LOD 预算并落地前两项优化",
+      "said": "「主城太卡了，按机型出个 LOD 预算，先做收益最大的两项」",
+      "parent": null,
+      "decisions": [
+        {
+          "n": "1",
+          "question": "预算表按三档机型还是五档？",
+          "ext": false,
+          "options": [
+            {
+              "key": "A",
+              "label": "三档",
+              "cost": "和画质档一致"
+            },
+            {
+              "key": "B",
+              "label": "五档",
+              "cost": "更细，要多配两套"
+            }
+          ],
+          "recommend": "A",
+          "raised": "2026-12-09",
+          "status": "answered",
+          "answer": "A 三档"
+        }
+      ],
+      "packages": [
+        {
+          "id": "WP-01",
+          "scope": "预算表",
+          "status": "done",
+          "note": ""
+        },
+        {
+          "id": "WP-02",
+          "scope": "建筑 LOD 分档",
+          "status": "done",
+          "note": ""
+        }
+      ],
+      "note": "",
+      "lock": null
+    },
+    {
+      "slug": "shadow-seam-fix-20261216",
+      "title": "合批后阴影接缝修复",
+      "tier": "S",
+      "goal": "修掉合批后远景建筑之间的阴影接缝",
+      "said": "",
+      "parent": "farview-batching-20261215",
+      "decisions": [],
+      "packages": [],
+      "note": "",
+      "lock": {
+        "host": "codex",
+        "sessionId": "019b0000-aaaa-7bbb-8ccc-dddddddddddd",
+        "root": "X:/demo/Client",
+        "at": "2026-12-16T09:03:00+08:00"
+      }
+    }
+  ]
+}

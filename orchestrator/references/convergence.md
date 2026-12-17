@@ -24,8 +24,8 @@ grep/Glob 就能查、且**最常漏**的四类。能当场补的当场补（算
 ## 2. review 视角清单（SKILL.md §5.1）
 
 **S 档：四个视角写进同一份 prompt 给一个 reviewer**，不各开一个 agent。
-M/L 档走 SKILL.md §5.1 的双引擎（Claude reviewer + codex 编队 `role=review`），这份清单是各视角的 prompt 要点；
-通用的交叉审核 skill 只在用户显式要求时用。
+M/L 档走 SKILL.md §5.1 的多引擎并行审（宿主 reviewer + 外援编队 `role=review`，优先 `agy + cc`，重负载扩 `codex`），这份清单是各视角的 prompt 要点；
+`/cross-review` 只在用户显式要求时用。
 
 | 视角 | prompt 要点（对抗式，不给实现推理） |
 |---|---|
@@ -54,9 +54,9 @@ M/L 档走 SKILL.md §5.1 的双引擎（Claude reviewer + codex 编队 `role=re
    - **判据**：「这个未改的点，是不是**因为本次改动**才变得不对 / 才需要跟着改？」
      是 → BLOCK；否（它本来就这样、与本改动正交）→ 至多 INFO。
 3. **terse 输出契约**（放 prompt 末尾，强制）：
-   > 只输出 BLOCK/WARN 列表，每条 `[级别] file:line — 一句话问题 — ≤1 行证据`；
+   > 只输出 BLOCK/WARN 列表，每条 `[级别] file:line — 根因一句话 — ≤1 行证据 — 修法 — 归属层 — conf=高|中|低`，与本次改动无关的既有瑕疵在级别后加 `(pre)`（这是宿主侧格式；外援编队按 §5 的 schema 出 JSON）；
    > 无则单行 `NO BLOCKERS`。**不复述 diff、不列逐条验收标准通过表、不写过程叙述**。
-   > 末行 `BLOCK: N`。
+   > 随后一行 `BLOCK: N`；reviewer 是 `code-reviewer` 时，其后照常输出 `REVIEW-RECEIPT` 尾行（行数上限不含此行）。
 
 ---
 
@@ -80,7 +80,10 @@ B1  source=autotest|lint|compile|correctness|rules|requirements|rootcause
 ## 4. 完成报告模板（SKILL.md §6.4）
 
 ```markdown
-## taskforce 完成报告 — <任务名>
+## orchestrator 完成报告 — <任务名>
+
+要你定 N 件事：① <问题> ② <问题>　｜　没有要你定的。要你做：复核 CL <号> 的 diff 后提交。
+（第一行的写法见 §8，冒号不能省；要定的事逐件按 §8 写在这一行下面）
 
 **结论**: CONVERGED / CAPPED / STUCK / HALT    **任务档**: S|M|L
 **工作包**: N 个（done N / 未收敛 M）    **agent 用量**: <各档次数>
@@ -111,21 +114,22 @@ B1  source=autotest|lint|compile|correctness|rules|requirements|rootcause
 - Changelist: {CL号}（**pending，未 submit**）
 - 归入文件: 新增 N / 修改 M / 删除 K（含 .meta）
 - 下一步: 复核 diff 后由你 submit
+- 留给后续的事: <逐条一句，各标「建议另开任务」或「并入 <slug>」；另开的任务在它任务板「父任务」行写本任务 slug> ｜ 无
 ```
 
 升级类结论（CAPPED / STUCK / HALT）时，「交付」段换成：
-「未收口——代码未收敛，如需暂存未完成改动请手动 checkout」，
+「未收口——代码未收敛，如需暂存未完成改动请手动 `/p4-checkout`」，
 并把**卡在哪、试过什么、剩哪些 blocker**写全。
 
 ---
 
 ## 5. 交叉收敛协议实操（SKILL.md §5.2）
 
-两侧的产物都是 **JSON**，不是散文——归并才能机械执行。schema：
+外援侧产物是 **JSON**；宿主侧是 §2 第 3 条的 terse 文本，同样逐条带修法与根因归属层。PM 按 `file:line` 对齐各侧条目归并。外援侧 schema：
 `schemas/review-findings.schema.json`（Round 0）、`schemas/review-rebuttal.schema.json`（Round 1）。
-codex 侧由 `codex-fleet.ps1` 的 packet `schemaFile` 强制；Claude 侧把 schema 贴进 prompt 要求同形输出。
+外援侧由 `scripts/engine/agent-fleet.ps1` 的 packet `schemaFile` 强制；宿主侧不贴 schema，按 terse 契约输出（SKILL.md §5.1 ③）。
 
-### 5.1 Round 0 — 独立审查 prompt 骨架（两侧同一份，只改视角）
+### 5.1 Round 0 — 独立审查 prompt 骨架（各侧同一份，只改视角与末尾的输出格式）
 
 ```
 你在审一份 diff。你没写这段代码，假设它一定有问题。
@@ -147,14 +151,14 @@ codex 侧由 `codex-fleet.ps1` 的 packet `schemaFile` 强制；Claude 侧把 sc
 - pre_existing：与本次改动无关的既有瑕疵置 true（至多 INFO）；
   「因本次改动才变得不对」的置 false（是 BLOCK）
 
-只输出 schema 规定的 JSON。不复述 diff、不写过程叙述、不列验收标准通过表。
+输出格式：外援侧只输出 schema 规定的 JSON；宿主侧按 terse 契约逐条输出（根因一句话 / 证据 / 修法 / 归属层 / conf=高|中|低，既有瑕疵级别后加 `(pre)`），随后一行 `BLOCK: N`；reviewer 是 `code-reviewer` 时其后照常输出 `REVIEW-RECEIPT` 尾行。不复述 diff、不写过程叙述、不列验收标准通过表。
 ```
 
-### 5.2 Round 1 — 质证 prompt 骨架（唯一一轮）
+### 5.2 Round 1 — 质证 prompt 骨架（按需，跳过条件见 SKILL.md §5.2）
 
 ```
-这是另一个审查引擎对同一份 diff 的 findings：<对方 JSON>
-你的上一轮结论：<你自己的 JSON>
+这是另一个审查引擎对同一份 diff 的 findings：<对方 findings（外援侧为 JSON，宿主侧为 terse 列表）>
+你的上一轮结论：<你自己的 findings>
 
 逐条表态，一条都不许略过（未表态按 AGREE 计）：
 - AGREE / PARTIAL / REJECT + reason + evidence（≤1 行代码级证据）
@@ -166,32 +170,33 @@ codex 侧由 `codex-fleet.ps1` 的 packet `schemaFile` 强制；Claude 侧把 sc
 不许开新战场：本轮只就对方的 findings 表态。对方漏掉的 BLOCK 写进 summary.missed_by_other，
 至多 3 条，其余留到下一包或终验。
 
-只输出 schema 规定的 JSON。
+外援侧只输出 schema 规定的 JSON；宿主侧按同样的字段（表态 / reason / evidence / disposition / fix_agreement）逐条 terse 输出。
 ```
 
 ### 5.3 归并工作表（PM 填，写进任务板"收敛轨迹"）
 
 ```
 F1  accepted  (双发命中)                    -> 修复队列 / 派回 <agent>
-F2  dropped   (codex REJECT + 证据; cc 无反证) -> DISMISSED: <一句依据>
+F2  dropped   (仅 R1：一侧 REJECT + 证据; 另一侧无反证) -> DISMISSED: <一句依据>
 F3  争议 -> probe#1 verifier(opus) -> accepted: <一行证据>
-F4  WARN 争议 -> 已知风险区，不阻塞
+F4  单侧 WARN / WARN 争议 -> 已知风险区，不阻塞
 F5  fix 冲突 -> 采纳 <哪一侧>：层归属正确 / 改动面更小 / 合既有惯例（三选一写清）
+F6  R1-SKIPPED: <两侧 BLOCK 全部双侧命中 | 两侧均 0 BLOCK>
 ```
 
-**probe 队列每包上限 3 条**，按 `severity × confidence` 排序；溢出的降级登记"已知风险"。
+**每包每轮 R0 至多一个 verifier**（SKILL.md §5.4 / §5.5 的 verifier 另计），本包 BLOCK 级争议（含单侧 BLOCK）交它批量裁，按 `severity × confidence` 排序；BLOCK 不得溢出成"已知风险"，verifier 也定不了的进「待用户裁决」。
 verifier 的结论是**终局**，两侧都不再表态——这是"不各说各话"的最后一道闸。
 
 ### 5.4 收敛失败的两种典型形态（看到就停）
 
 | 形态 | signature | 处置 |
 |---|---|---|
-| **对着轰** | 两侧都在追加新 finding，而不是就已有 finding 表态 | 强制截断：Round 1 之后不再接受新 finding，`missed_by_other` 之外的一律推迟 |
-| **同义反复** | 同一条 finding 换措辞反复出现，双方各持"我觉得" | 判为 needs-probe 交 verifier；verifier 也定不了 → WARN 降级登记"已知风险"，不阻塞收口 |
+| **对着轰** | 两侧都在追加新 finding，而不是就已有 finding 表态 | 强制截断：R0 之后（开 R1 时为 R1 之后）不再接受新 finding，`missed_by_other` 之外的一律推迟 |
+| **同义反复** | 同一条 finding 换措辞反复出现，双方各持"我觉得" | 判为 needs-probe 交 verifier；verifier 也定不了 → BLOCK 级写进「待用户裁决」、不算收敛；WARN 级才登记"已知风险"，不阻塞收口 |
 
 ---
 
-## 6. codex 派单开发包 prompt 骨架（SKILL.md §4.7）
+## 6. 外援派单开发包 prompt 骨架（SKILL.md §4.7）
 
 ```
 # 工作包 WP-xx：<一句话目标>
@@ -220,15 +225,17 @@ verifier 的结论是**终局**，两侧都不再表态——这是"不各说各
 - 完工前自跑：预扫描（改一处同步全引用 / 无残留旧模式 / 产出点一致 / 依赖真实存在）
   + 廉价闸门（lint / 编译 / 相关测试）+ 自有接缝的机判验证
 
-## 回报契约（≤30 行）
+## 回报契约（开头 ≤ 8 行状态块，其后细节 ≤ 30 行）
 1. 摘要 2. 实际改动文件逐行列出 3. 闸门结果 + log 路径与 mtime 4. 接缝验证结果
 5. 未解问题 / 你做过的假设
 ```
 
-wrapper 会在这份 prompt 顶部自动注入写契约或只读契约（`codex-dev.ps1` 的 ACCESS MODEL），
+wrapper 会在这份 prompt 顶部自动注入写契约或只读契约（`engine-agent.ps1` 的 ACCESS 模型），
 **但清单仍要列全**：契约只声明边界在哪，清单才定义边界是什么。
+本文件各骨架里的 `<task-dir>` 一律展开成任务目录的绝对路径（`~/.claude/orchestrator/<项目键>/<slug>`，不在工作区里，SKILL.md §3）——
+agent 的 cwd 是工作区根，相对路径找不到它。
 
-收包时按 SKILL.md §4.7 的五条复核表逐项过；`stdout.log` / `stderr.log` 里的 thinking 流
+收包时按 SKILL.md §4.7 的五条复核表逐项过；`stdout.log` / `stderr.log` 里的流日志（thinking / stream-json）
 是写权限包唯一的事后审计材料，越界动作会留在那里。
 
 ---
@@ -243,8 +250,8 @@ wrapper 会在这份 prompt 顶部自动注入写契约或只读契约（`codex-
 ## 前置
 - Editor 绑定（SKILL.md §3）：cwd 在本工作区内；先 `editor-cli verify-project pattern=<本 worktree 目录名>`，dataPath 不匹配立即停止并回报
   `WRONG_PROJECT`；本工作区 Editor 未开 → 全部条目记 `UNVERIFIED-EDITOR` 回报，不借别的 worktree 的 Editor。
-- 遵守项目的运行时 probe 规范（语法先做静态检查、不确定 API 先 pcall、一次 probe 一个假设）。
-- 增量落盘：**每条 R 项出结果立即追加**到 `packets/<wp>-report.md`（含 PASS/FAIL、一行证据、截图路径），
+- 遵守 `.claude/rules/lua-runtime-probe.md`（语法先 luac、不确定 API 先 pcall、一次 probe 一个假设）。
+- 增量落盘：**每条 R 项出结果立即追加**到 `<task-dir>/packets/<wp>-report.md`（含 PASS/FAIL、一行证据、截图路径），
   不攒到最后——你可能被 session limit 中途杀掉。
 
 ## 条目
@@ -256,10 +263,10 @@ R<n>：<当<条件>，系统应<行为>>  验证手段：<editor-cli 命令 / �
    （先查 handler 是怎么注册、怎么被真实调用方调用的，再按同样方式调）；
 2. probe 出根因证据：nil 的是哪个变量、哪一层没走到、资产 meta 哪个字段、prefab 是否模块常驻、
    谁在什么时机把值改掉；
-3. 按 §7.2 格式写入 `packets/<wp>-defects.md`。**只报症状不报根因的缺陷 PM 不派修。**
+3. 按 §7.2 格式写入 `<task-dir>/packets/<wp>-defects.md`。**只报症状不报根因的缺陷 PM 不派修。**
 
-## 回报契约（≤30 行）
-PASS/FAIL 计数、FAIL 项 id、缺陷记录路径、Play 起止时刻、Editor 登记是否已改回、未跑项及原因。
+## 回报契约（开头 ≤ 8 行状态块，其后细节 ≤ 30 行）
+PASS/FAIL 计数、FAIL 项 id、缺陷记录路径、Play 起止时刻、未跑项及原因。
 ```
 
 ### 7.2 缺陷记录格式（`packets/<wp>-defects.md`，每条一段）
@@ -269,7 +276,7 @@ D-<n>  R<item>  status=OPEN | FIXED | DISMISSED
 症状：<一句>
 复现：真实路径 <按钮 / handler / 事件> ×<次数>；probe 路径差异已排除（<怎么排除的>）
 根因：<变量 / 层 / 资产字段>    证据：<≤2 行：probe 输出 / meta 字段 / 调用链>
-归属层：code | config-table | asset | proto | spec（见所在项目的修复归属层级规范）
+归属层：code | config-table | asset | proto | spec（bug-fix-workflow §修复归属层级）
 建议改法：<改哪个文件的哪里、改成什么>    复测项：R<item>（+ 直接相关 R<k>）
 修复轮次：<n>    ← 第 2 轮复测仍 FAIL 即停止派修，转 §5.2 verifier 实证；不许第 3 次盲修
 ```
@@ -282,3 +289,58 @@ D-<n>  R<item>  status=OPEN | FIXED | DISMISSED
 > 前两轮都是 dev 读码猜的，每轮烧一次 Play 复测；D-4（驻防面板"首开崩"）是验证 agent 用
 > `func(H, params)` 调了按 `func(params)` 注册的 handler 造出的假缺陷，派修 → 复测 → 撤回。
 > 两条加起来 ≈ 1 小时墙钟，都可在现场多 probe 两次省掉。
+
+---
+
+## 8. 请用户拍板的写法（SKILL.md §3「待用户裁决」表）
+
+开工确认（§4.1.0）、裁不了的矛盾清单（§4.1.1）、verifier 定不了的 BLOCK（§5.2）、升级守卫（§5.3）都用这一节。
+
+任务板「待用户裁决」表里每件事一行。发给用户的消息里每件事一段：
+
+```markdown
+**<问题本身：用户能用「是 / 不是」或选一项答完>**
+- 现在的做法：<一两句，只说现状>
+- 为什么要你定：<和哪条验收标准、原则或既有约定冲突，或缺哪个信息>
+- A：<做法>。要改 <范围>，代价 <…>
+- B：<做法>。要改 <范围>，代价 <…>
+- 建议：<选哪个，一句理由>
+- 参考：<文件绝对路径；没有就不写这一行>
+```
+
+表里各列的写法（总台的「任务板」面板直接读这张表，写错了它就画不出选项）：
+
+| 列 | 写法 | 例 |
+|---|---|---|
+| # | 从 1 起的序号，不重排、不复用 | `1` |
+| 问题 | 一句话，能直接答；扩展项在前面加「【扩展项】」 | `合批用哪种做法？` |
+| 选项 | 每个选项写成「字母 + 空格 + 标签：一句后果」，选项之间用 `<br>` 隔开；要用户填数值或写一句话的留空 | `A 静态合并网格：改 2 个 C#，内存多占约 8 MB<br>B GPU Instancing：低端机要另写回退` |
+| 建议 | 建议选的那个字母，后面可以加括号写一句理由；没有建议留空 | `A` |
+| 提出 | 日期 | `2026-12-15` |
+| 状态 | `open` / `已答` / `撤回` | `open` |
+| 答复 | 用户选了什么、补了什么 | `A 静态合并网格` |
+
+单元格里要写竖线时写成 `\|`。标签控制在 12 个字以内，后果一句话说清要改多大、代价是什么。
+要用户填值的事，建议值写进问题里（如「分块边长取多少米（建议 32）？」），选项和建议两列留空。
+
+- **一件事一段，标题就是问题**。正文里几件事不挤在同一段。
+- **自包含**：用户不翻任务板、不翻会话就能答。`WP-03`、`S3`、`B2` 这类内部编号能不用就不用，要用就在第一次出现时写明它指什么。
+- **表里只放要用户定的事**。假设、风险、工作区状态、测试账号状态、收口提醒写「已知风险 / 假设 / 备忘」区。
+  PM 已经自己定了、只需用户知悉的决定也写备忘区，并在完成报告「待关注」里列出。
+- **消息第一行**写「要你定 N 件事：」，同一行紧跟各件事的问题（多件用 ①② 分开，冒号后面合计不超过 200 字）；没有就写「没有要你定的」。
+  只要用户动手、不用选的事（如等用户提交 CL），写「要你做：<一句>」，放在「要你定」之后。波次播报与完成报告同此。
+- **这一行也是 工作区池工具的「AI 工作总台」认的格式**。会话停下时，总台读它最后一条消息：认到「要你定 N 件事：」或「要你做：」，
+  就在这个会话的名片上挂横幅，显示冒号后面的 200 字，用户点名片跳回会话作答。**冒号不能省**，省了总台不提示；
+  「没有要你定的」不会触发（依据：总台插件识别最后一条消息的函数，2026-12-15 用它实测过这几种写法）。
+- **用户可以在总台的「任务板」面板里直接答**。面板读「待用户裁决」表里 `open` 的行，用户选完后总台往本会话发一条消息：
+  `【AI 工作总台】拍板 <任务 slug>：第 <#> 件选 <字母>（<标签>）；补充：<用户写的话>`（没选项的事是「第 <#> 件答复：<用户写的话>」）。
+  收到后把那一行改成 `已答`、答复列照抄选项和补充，然后按它继续，不用再向用户确认一遍。
+  消息里的 slug 不是本任务、件号在表里找不到或那一行已经不是 `open` → 不采用，回一句说明原因。
+- **另一条路是决策卡**：只在 SKILL.md §7 允许用 AskUserQuestion 的三种情况下适用。工程里有带 `ask` 子命令的决策卡工具 时，
+  弹 AskUserQuestion 之前先按它的 `references/decision-card.md` 建决策卡（不绑飞书群也能建）；没有就直接弹，总台仍显示「等你回答」。
+- **用户答了**：把表里该行状态改成 `已答`，答复列写一句，不删行。事情不用问了改成 `撤回` 并在答复列写原因。
+  状态列只写 `open` / `已答` / `撤回` 三个值，`tf.py inbox` 按它筛。
+- 工程里有决策卡工具时，写法与它的「向用户汇报」一节一致，不另立一套。
+
+**开工确认的写法**（§4.1.0）：先原样引用用户原话，再单列「我补的背景和假设」，每条一句。
+用户能一眼分出哪些是自己说的、哪些是 PM 推出来的。任务板头部「用户原话」行照抄，不改写、不概括。

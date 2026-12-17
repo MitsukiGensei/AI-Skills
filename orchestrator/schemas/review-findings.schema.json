@@ -66,7 +66,7 @@
               "layer": {
                 "type": "string",
                 "enum": ["code", "config-table", "asset", "proto", "third-party", "spec"],
-                "description": "Which layer owns the root cause. config-table => the table owner edits the source sheet and re-exports; asset => the asset owner edits the prefab; never compensate downstream."
+                "description": "Which layer owns the root cause. config-table => planner edits Excel + re-export; asset => UE edits the prefab; never compensate downstream."
               },
               "files": {
                 "type": "array",
