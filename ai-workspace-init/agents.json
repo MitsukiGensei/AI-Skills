@@ -1,0 +1,242 @@
+{
+  "_comment": "ai-workspace-init 的工具清单。assets 写每项 .claude 资产怎么复用：link（junction）/ native（工具直接读）/ generator（项目生成脚本）/ claude-hooks（hook 桥）/ json-key、toml-check（MCP）/ route（缺省，按 AGENTS.md 清单自读）。verified=true 表示已在本机实测，false 的取自公开文档。字段说明见 references/layout.md。",
+  "agents": {
+    "claude": {
+      "label": "Claude Code",
+      "verified": true,
+      "env": [
+        "CLAUDECODE"
+      ],
+      "home": "~/.claude",
+      "source": true,
+      "entry_file": "CLAUDE.md",
+      "user_skill_link": null,
+      "memory": {
+        "mode": "claude-projects"
+      }
+    },
+    "codex": {
+      "label": "Codex",
+      "verified": true,
+      "env": [
+        "CODEX_SESSION_ID",
+        "CODEX_SANDBOX",
+        "CODEX_CI",
+        "CODEX_MANAGED_PACKAGE_ROOT"
+      ],
+      "home": "~/.codex",
+      "assets": {
+        "skills": {
+          "mode": "link",
+          "path": ".agents/skills/_claude"
+        },
+        "rules": {
+          "mode": "generator"
+        },
+        "agents": {
+          "mode": "generator"
+        },
+        "hooks": {
+          "mode": "generator"
+        },
+        "commands": {
+          "mode": "route"
+        },
+        "workflows": {
+          "mode": "route"
+        },
+        "mcp": {
+          "mode": "toml-check",
+          "file": ".codex/config.toml"
+        }
+      },
+      "generator": {
+        "script": ".codex/setup.py",
+        "check_args": [
+          "--check"
+        ],
+        "apply_args": []
+      },
+      "conflict_dirs": [
+        ".codex"
+      ],
+      "entry_file": "AGENTS.md",
+      "user_skill_link": "~/.agents/skills",
+      "memory": {
+        "mode": "entry-block",
+        "link_root": "~/.codex/shared-memory",
+        "entry": "~/.codex/AGENTS.md",
+        "native": "Codex 原生记忆（`~/.codex/memories/`）"
+      },
+      "after": "新建或变更的项目 hooks 需在 Codex 里执行 /hooks 审核信任；新 skill 与入口说明要重开 Codex 会话才加载"
+    },
+    "gemini": {
+      "label": "Gemini CLI",
+      "verified": false,
+      "env": [
+        "GEMINI_CLI"
+      ],
+      "home": "~/.gemini",
+      "assets": {
+        "skills": {
+          "mode": "link",
+          "path": ".gemini/skills"
+        },
+        "mcp": {
+          "mode": "json-key",
+          "file": ".gemini/settings.json",
+          "key": "mcpServers"
+        }
+      },
+      "conflict_dirs": [
+        ".gemini"
+      ],
+      "entry_file": "GEMINI.md",
+      "user_skill_link": "~/.gemini/skills",
+      "memory": {
+        "mode": "entry-block",
+        "link_root": "~/.gemini/shared-memory",
+        "entry": "~/.gemini/GEMINI.md",
+        "native": "Gemini 自己的记忆（`~/.gemini/GEMINI.md` 的 Gemini Added Memories 段）"
+      }
+    },
+    "cursor": {
+      "label": "Cursor",
+      "verified": false,
+      "env": [
+        "CURSOR_AGENT"
+      ],
+      "home": "~/.cursor",
+      "assets": {
+        "skills": {
+          "mode": "link",
+          "path": ".cursor/skills"
+        },
+        "mcp": {
+          "mode": "json-key",
+          "file": ".cursor/mcp.json",
+          "key": "mcpServers"
+        }
+      },
+      "conflict_dirs": [
+        ".cursor"
+      ],
+      "entry_file": "AGENTS.md",
+      "user_skill_link": "~/.cursor/skills",
+      "memory": {
+        "mode": "manual",
+        "note": "Cursor 没有可写的用户级入口文件：在 Cursor Settings → Rules → User Rules 里加一条，内容照抄 ~/.codex/AGENTS.md 的 shared-memory 块（入口路径改成 ~/.claude/shared-memory/<库名>/MEMORY.md）"
+      }
+    },
+    "copilot": {
+      "label": "GitHub Copilot",
+      "verified": false,
+      "env": [
+        "COPILOT_CLI"
+      ],
+      "home": "~/.copilot",
+      "assets": {
+        "skills": {
+          "mode": "link",
+          "path": ".github/skills"
+        }
+      },
+      "entry_file": "AGENTS.md",
+      "user_skill_link": "~/.copilot/skills",
+      "memory": {
+        "mode": "entry-block",
+        "link_root": "~/.copilot/shared-memory",
+        "entry": "~/.copilot/copilot-instructions.md",
+        "native": "Copilot 自带的记忆"
+      }
+    },
+    "opencode": {
+      "label": "OpenCode",
+      "verified": false,
+      "env": [
+        "OPENCODE"
+      ],
+      "home": "~/.config/opencode",
+      "assets": {
+        "skills": {
+          "mode": "native"
+        }
+      },
+      "entry_file": "AGENTS.md",
+      "user_skill_link": null,
+      "memory": {
+        "mode": "entry-block",
+        "link_root": "~/.config/opencode/shared-memory",
+        "entry": "~/.config/opencode/AGENTS.md",
+        "native": "OpenCode 自带的记忆"
+      }
+    },
+    "pi": {
+      "label": "Pi",
+      "verified": false,
+      "env": [],
+      "home": "~/.pi/agent",
+      "assets": {
+        "skills": {
+          "mode": "link",
+          "path": ".pi/skills"
+        }
+      },
+      "conflict_dirs": [
+        ".pi"
+      ],
+      "entry_file": "AGENTS.md",
+      "user_skill_link": "~/.pi/agent/skills",
+      "memory": {
+        "mode": "entry-block",
+        "link_root": "~/.pi/agent/shared-memory",
+        "entry": "~/.pi/agent/AGENTS.md",
+        "native": "Pi 自带的记忆"
+      }
+    },
+    "antigravity": {
+      "label": "Antigravity",
+      "verified": true,
+      "added": "2026-12-01 register-agent",
+      "env": [
+        "ANTIGRAVITY_AGENT"
+      ],
+      "home": "~/.gemini/antigravity-cli",
+      "assets": {
+        "skills": {
+          "mode": "link",
+          "path": ".agent/skills"
+        },
+        "hooks": {
+          "mode": "generator"
+        }
+      },
+      "entry_file": "AGENTS.md",
+      "user_skill_link": "~/.agents/skills",
+      "generator": {
+        "script": ".agent/setup.py",
+        "check_args": [
+          "--check"
+        ],
+        "apply_args": [],
+        "template_dir": "resources/antigravity",
+        "template_files": {
+          "setup.py": ".agent/setup.py",
+          "hook_adapter.py": ".agent/hook_adapter.py",
+          "test_hook_adapter.py": ".agent/tests/test_hook_adapter.py"
+        }
+      },
+      "conflict_dirs": [
+        ".agents",
+        ".agent"
+      ],
+      "memory": {
+        "mode": "entry-block",
+        "link_root": "~/.gemini/antigravity-cli/shared-memory",
+        "entry": "~/.gemini/config/AGENTS.md",
+        "native": "Antigravity 自带的记忆"
+      },
+      "after": "重开 Antigravity 会话以加载项目级 skill、hooks、新的入口说明与共享记忆"
+    }
+  }
+}
